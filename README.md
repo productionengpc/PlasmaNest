@@ -1,5 +1,7 @@
 # PlasmaNest
 
+[![PlasmaNest CI](https://github.com/productionengpc/PlasmaNest/actions/workflows/ci.yml/badge.svg)](https://github.com/productionengpc/PlasmaNest/actions/workflows/ci.yml)
+
 An offline Windows desktop **DXF nesting and plasma/laser cutting preparation** application built with Python, PySide6, `ezdxf`, `shapely`, `pyclipper`, and `reportlab`.
 
 ## Features
@@ -66,3 +68,10 @@ This bundles a standalone Windows build at `dist\PlasmaNest\PlasmaNest.exe`.
 - `profiles/` — Example machine profile JSON
 - `docs/` — Architecture notes and design decisions
 - `tests/` — Unit, geometry, DXF export verification, and Qt UI tests
+
+## Version Control & Release Workflow
+
+- **`main`** — Production-ready releases tagged with semantic versions (`v1.0.0`, `v1.1.0`, …).
+- **`develop`** — Integration branch for new features and fixes before merging into `main`.
+- **CI** — GitHub Actions (`.github/workflows/ci.yml`) automatically byte-compiles and runs the full `pytest` suite on Windows for every push and pull request to `main` and `develop`.
+- See [CHANGELOG.md](CHANGELOG.md) for release history.
