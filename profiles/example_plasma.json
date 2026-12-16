@@ -1,0 +1,33 @@
+{
+  "name": "Example — edit before use",
+  "description": "Example plasma cutting machine profile. Edit kerf, speeds, pierce settings, and clearances to match your shop table before use.",
+  "kerf_width": 1.5,
+  "cut_speed_mm_min": null,
+  "pierce_delay_s": null,
+  "pierce_height_mm": 3.8,
+  "cut_height_mm": 1.5,
+  "external_ccw": true,
+  "internal_cw": true,
+  "lead_in": {
+    "enabled": true,
+    "style": "arc",
+    "length": 6.0,
+    "angle_deg": 45.0,
+    "radius": 4.0
+  },
+  "lead_out": {
+    "enabled": true,
+    "style": "straight",
+    "length": 3.0,
+    "angle_deg": 30.0,
+    "radius": 3.0
+  },
+  "relative_hole_leads": true,
+  "min_hole_diameter": 4.0,
+  "min_internal_radius": 2.0,
+  "min_cut_spacing": 3.0,
+  "travel_x": 3000.0,
+  "travel_y": 1500.0,
+  "postprocessor_name": ""
+}
+

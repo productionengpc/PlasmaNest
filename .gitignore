@@ -1,0 +1,29 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Pytest & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# PyInstaller build outputs
+build/
+dist/
+
+# Local shop drawings, exports, and saved job files
+Sample DXF Files/
+sample dxf files/
+exports/
+*.nestjob
+*.bak
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
