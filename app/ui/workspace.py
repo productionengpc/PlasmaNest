@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QGraphicsView,
 )
 
+from app.ui.theme import make_barlow_font
 from core.geometry import Point2D, Primitive
 from core.models import GeometryState, Job, Sheet
 
@@ -369,7 +370,7 @@ class VectorWorkspace(QGraphicsView):
         arm_line.setZValue(49)
         self._rotate_overlay_items.append(arm_line)
 
-        lbl = self._scene.addSimpleText(f" {angle_deg:+.1f}° ")
+        lbl = self._scene.addSimpleText(f" {angle_deg:+.1f}° ", make_barlow_font(9.5, bold=True))
         lbl.setBrush(QBrush(QColor(250, 204, 21)))
         lbl.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
         lbl.setPos(end_x, -end_y)
@@ -391,7 +392,7 @@ class VectorWorkspace(QGraphicsView):
         self._measure_line_item.setZValue(40)
 
         dist = p1.distance_to(p2)
-        lbl = self._scene.addSimpleText(f" {dist:.2f} mm ")
+        lbl = self._scene.addSimpleText(f" {dist:.2f} mm ", make_barlow_font(9.5, bold=True))
         lbl.setBrush(QBrush(QColor(250, 204, 21)))
         lbl.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
         lbl.setPos((p1.x + p2.x) * 0.5, -(p1.y + p2.y) * 0.5)
@@ -427,13 +428,13 @@ class VectorWorkspace(QGraphicsView):
         self._scene.addLine(0.0, 0.0, axis_len, 0.0, x_pen).setZValue(3)
         self._scene.addLine(0.0, 0.0, 0.0, -axis_len, y_pen).setZValue(3)
 
-        w_lbl = self._scene.addSimpleText(f" {sheet.width:.0f} mm ")
+        w_lbl = self._scene.addSimpleText(f" {sheet.width:.0f} mm ", make_barlow_font(9.0))
         w_lbl.setBrush(QBrush(QColor(148, 163, 184)))
         w_lbl.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
         w_lbl.setPos(sheet.width * 0.5, 10.0)
         w_lbl.setZValue(3)
 
-        h_lbl = self._scene.addSimpleText(f" {sheet.height:.0f} mm ")
+        h_lbl = self._scene.addSimpleText(f" {sheet.height:.0f} mm ", make_barlow_font(9.0))
         h_lbl.setBrush(QBrush(QColor(148, 163, 184)))
         h_lbl.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
         h_lbl.setPos(-10.0, -sheet.height * 0.5)
@@ -468,7 +469,10 @@ class VectorWorkspace(QGraphicsView):
         # Draw instances on this sheet
         sheet_insts = job.instances_on_sheet(sheet.id)
         if not sheet_insts and not job.parts:
-            hint = self._scene.addSimpleText("Drop .dxf files here or press Ctrl+I to import parts")
+            hint = self._scene.addSimpleText(
+                "Drop .dxf files here or press Ctrl+I to import parts",
+                make_barlow_font(10.0),
+            )
             hint.setBrush(QBrush(QColor(100, 116, 139)))
             hint.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
             hint.setPos(sheet.width * 0.34, -sheet.height * 0.52)
@@ -588,7 +592,8 @@ class VectorWorkspace(QGraphicsView):
 
             banner = self._scene.addSimpleText(
                 f"Sheet {sheet.index}  •  {sheet.width:.0f}×{sheet.height:.0f} mm  •  "
-                f"{len(insts)} part(s)  •  {util:.1f}% util  (Double-click to open)"
+                f"{len(insts)} part(s)  •  {util:.1f}% util  (Double-click to open)",
+                make_barlow_font(9.5, bold=True),
             )
             banner.setBrush(QBrush(QColor(125, 211, 252)))
             banner.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)

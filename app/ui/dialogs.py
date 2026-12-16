@@ -92,7 +92,9 @@ class ShortcutsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "<b>Quick Tips:</b> Drag &amp; drop <code>.dxf</code> or <code>.nestjob</code> files directly onto "
+            "<b>Quick Tips:</b> Drag &amp; drop "
+            "<span style=\"font-family:'Barlow'; font-weight:600; color:#38bdf8;\">.dxf</span> or "
+            "<span style=\"font-family:'Barlow'; font-weight:600; color:#38bdf8;\">.nestjob</span> files directly onto "
             "the window. Right-click any part or empty canvas for quick actions, or double-click a part to edit "
             "exact coordinates and rotation."
         )
@@ -131,7 +133,10 @@ class InstanceTransformDialog(QDialog):
         self.resize(360, 220)
 
         layout = QVBoxLayout(self)
-        hdr = QLabel(f"<b>{part_name}</b> (#{inst.instance_number}) — Layer <code>{layer_name}</code>")
+        hdr = QLabel(
+            f"<b>{part_name}</b> (#{inst.instance_number}) — Layer "
+            f"<span style=\"font-family:'Barlow'; font-weight:600; color:#38bdf8;\">{layer_name}</span>"
+        )
         hdr.setWordWrap(True)
         layout.addWidget(hdr)
 
@@ -253,7 +258,10 @@ class SaveJobDialog(QDialog):
             init_name = job_name or "UntitledJob"
 
         layout = QVBoxLayout(self)
-        info = QLabel("Choose the folder and file name for your PlasmaNest project file (<code>.nestjob</code>).")
+        info = QLabel(
+            "Choose the folder and file name for your PlasmaNest project file "
+            "(<span style=\"font-family:'Barlow'; font-weight:600; color:#38bdf8;\">.nestjob</span>)."
+        )
         info.setWordWrap(True)
         layout.addWidget(info)
 

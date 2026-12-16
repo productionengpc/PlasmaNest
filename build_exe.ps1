@@ -10,6 +10,7 @@ $py = if (Test-Path ".\.venv\Scripts\python.exe") { ".\.venv\Scripts\python.exe"
     --windowed `
     --name PlasmaNest `
     --add-data "profiles;profiles" `
+    --add-data "assets;assets" `
     --hidden-import pyclipper `
     --hidden-import shapely `
     --hidden-import ezdxf `

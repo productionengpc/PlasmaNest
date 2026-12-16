@@ -55,6 +55,7 @@ from app.ui.dialogs import (
 from app.ui.export_dialog import ExportDxfDialog
 from app.ui.import_dialog import ImportPreviewDialog
 from app.ui.layer_panel import LayerPanel
+from app.ui.theme import load_barlow_fonts
 from app.ui.workspace import VectorWorkspace
 from core.commands import (
     CommandStack,
@@ -84,6 +85,7 @@ from core.simulation import SimulationPlayer, build_sheet_simulation
 class MainWindow(QMainWindow):
     def __init__(self, job: Optional[Job] = None, recovery_dir: Optional[Path] = None):
         super().__init__()
+        load_barlow_fonts()
         self.job = job or Job(name="UntitledJob")
         self.current_sheet_index = 0
         self._all_sheets_overview = False

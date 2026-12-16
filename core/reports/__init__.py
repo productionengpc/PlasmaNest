@@ -250,6 +250,35 @@ def export_report_pdf(report: JobReportData, path: str | Path, job: Optional[Job
     w, h = A4
     y = h - 36
 
+    # Register bundled Barlow fonts for ReportLab PDF reports
+    font_regular = "Helvetica"
+    font_bold = "Helvetica-Bold"
+    try:
+        import sys
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        meipass = getattr(sys, "_MEIPASS", None)
+        fonts_dir = (
+            Path(meipass) / "assets" / "fonts"
+            if meipass and (Path(meipass) / "assets" / "fonts").is_dir()
+            else Path(__file__).resolve().parents[2] / "assets" / "fonts"
+        )
+        reg_ttf = fonts_dir / "Barlow-Regular.ttf"
+        bold_ttf = fonts_dir / "Barlow-Bold.ttf"
+        if reg_ttf.is_file():
+            if "Barlow" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("Barlow", str(reg_ttf)))
+            font_regular = "Barlow"
+        if bold_ttf.is_file():
+            if "Barlow-Bold" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("Barlow-Bold", str(bold_ttf)))
+            font_bold = "Barlow-Bold"
+        elif font_regular == "Barlow":
+            font_bold = "Barlow"
+    except Exception:
+        pass
+
     def ensure_space(needed: float) -> None:
         nonlocal y
         if y - needed < 40:
@@ -260,7 +289,7 @@ def export_report_pdf(report: JobReportData, path: str | Path, job: Optional[Job
         nonlocal y
         ensure_space(size + 6)
         c.setFillColorRGB(*color)
-        c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+        c.setFont(font_bold if bold else font_regular, size)
         c.drawString(36, y, text)
         y -= size + 4
 
@@ -359,11 +388,11 @@ def export_report_pdf(report: JobReportData, path: str | Path, job: Optional[Job
             tx = 144
             ty = card_y + card_h - 14
             c.setFillColorRGB(0.05, 0.12, 0.25)
-            c.setFont("Helvetica-Bold", 9.5)
+            c.setFont(font_bold, 9.5)
             c.drawString(tx, ty, f"{part.name}   |   Qty: {r.nested}/{r.required}")
             ty -= 12
             c.setFillColorRGB(0.15, 0.15, 0.15)
-            c.setFont("Helvetica", 8)
+            c.setFont(font_regular, 8)
             c.drawString(
                 tx,
                 ty,
@@ -377,9 +406,9 @@ def export_report_pdf(report: JobReportData, path: str | Path, job: Optional[Job
             )
             ty -= 12
             layers_str = ", ".join(layer_names) if layer_names else "None"
-            c.setFont("Helvetica-Bold", 7.8)
+            c.setFont(font_bold, 7.8)
             c.drawString(tx, ty, "Layers: ")
-            c.setFont("Helvetica", 7.8)
+            c.setFont(font_regular, 7.8)
             # Wrap layer names cleanly across up to 2 lines
             max_chars = 78
             line1 = layers_str[:max_chars]

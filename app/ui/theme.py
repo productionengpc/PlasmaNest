@@ -1,13 +1,73 @@
-"""Modern dark CAD visual theme for PlasmaNest."""
+"""Modern dark CAD visual theme and bundled Barlow typography for PlasmaNest."""
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QApplication
+
+FONT_FAMILY = "Barlow"
+_BARLOW_LOADED = False
+
+
+def get_fonts_dir() -> Path:
+    """Resolve bundled assets/fonts directory in both source and PyInstaller frozen builds."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        cand = Path(meipass) / "assets" / "fonts"
+        if cand.is_dir():
+            return cand
+    return Path(__file__).resolve().parents[2] / "assets" / "fonts"
+
+
+def load_barlow_fonts(app: Optional[QApplication] = None) -> str:
+    """Register all bundled Barlow TTF weights with Qt and apply Barlow as the global QApplication font."""
+    global _BARLOW_LOADED
+    if not _BARLOW_LOADED:
+        fonts_dir = get_fonts_dir()
+        if fonts_dir.is_dir():
+            for ttf in sorted(fonts_dir.glob("Barlow*.ttf")):
+                QFontDatabase.addApplicationFont(str(ttf))
+        _BARLOW_LOADED = True
+
+    target_app = app or QApplication.instance()
+    if isinstance(target_app, QApplication):
+        base_font = QFont(FONT_FAMILY, 10)
+        base_font.setStyleHint(QFont.StyleHint.SansSerif)
+        target_app.setFont(base_font)
+    return FONT_FAMILY
+
+
+def make_barlow_font(
+    point_size: float = 9.5,
+    bold: bool = False,
+    italic: bool = False,
+) -> QFont:
+    """Create a Barlow QFont for canvas labels and custom painted text."""
+    font = QFont(FONT_FAMILY)
+    font.setPointSizeF(float(point_size))
+    font.setBold(bold)
+    font.setItalic(italic)
+    return font
+
+
 DARK_CAD_STYLESHEET = """
+* {
+    font-family: "Barlow";
+}
+
+QMainWindow, QDialog, QWidget, QMessageBox, QToolTip, QMenu, QMenuBar,
+QAbstractItemView, QHeaderView, QTabBar, QStatusBar {
+    font-family: "Barlow";
+    font-size: 10pt;
+}
+
 QMainWindow, QDialog, QWidget {
     background-color: #13171e;
     color: #e2e8f0;
-    font-family: "Segoe UI", "Inter", sans-serif;
-    font-size: 9.5pt;
 }
 
 QScrollArea, QScrollArea > QWidget > QWidget {
