@@ -6,6 +6,7 @@ import copy
 import datetime
 import math
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -64,6 +65,139 @@ def _is_nonzero_z(z: float, tol: float = 1e-6) -> bool:
     return abs(float(z)) > tol
 
 
+@dataclass(frozen=True)
+class ZPlaneInfo:
+    z_mm: float
+    entity_count: int
+    label: str
+
+
+@dataclass(frozen=True)
+class DxfFaceSummary:
+    z_planes: Tuple[ZPlaneInfo, ...]
+    connecting_edge_count: int
+    layers: Tuple[Tuple[str, int], ...]
+
+
+def _entity_z_range(ent, scale: float) -> Optional[Tuple[float, float]]:
+    """Return (z_min_mm, z_max_mm) for a supported DXF entity, or None if unsupported."""
+    etype = ent.dxftype()
+    if etype == "LINE":
+        zs = [float(ent.dxf.start.z) * scale, float(ent.dxf.end.z) * scale]
+        return (min(zs), max(zs))
+    if etype in ("ARC", "CIRCLE"):
+        z = float(ent.dxf.center.z) * scale
+        return (z, z)
+    if etype == "LWPOLYLINE":
+        z = float(getattr(ent.dxf, "elevation", 0.0)) * scale
+        return (z, z)
+    if etype == "POLYLINE":
+        if ent.is_3d_polyline or ent.is_polygon_mesh or ent.is_poly_face_mesh:
+            return None
+        verts = list(ent.vertices)
+        if not verts:
+            return None
+        zs = [float(v.dxf.location.z) * scale for v in verts]
+        return (min(zs), max(zs))
+    if etype == "ELLIPSE":
+        cz = float(ent.dxf.center.z) * scale
+        mz = float(ent.dxf.major_axis.z) * scale
+        zs = [cz, cz + mz, cz - mz]
+        return (min(zs), max(zs))
+    if etype == "SPLINE":
+        try:
+            bspline = ent.construction_tool()
+            zs = [float(cp[2]) * scale if len(cp) > 2 else 0.0 for cp in bspline.control_points]
+            return (min(zs), max(zs)) if zs else (0.0, 0.0)
+        except Exception:
+            return None
+    return None
+
+
+def _collect_face_stats(
+    entities,
+    scale: float,
+    z_tol: float,
+    planar_zs: List[float],
+    connecting_count: List[int],
+    layer_counts: Counter,
+) -> None:
+    for ent in entities:
+        etype = ent.dxftype()
+        if etype == "INSERT":
+            try:
+                _collect_face_stats(list(ent.virtual_entities()), scale, z_tol, planar_zs, connecting_count, layer_counts)
+            except Exception:
+                pass
+            continue
+        zr = _entity_z_range(ent, scale)
+        if zr is None:
+            continue
+        layer_name = str(getattr(ent.dxf, "layer", "0") or "0")
+        layer_counts[layer_name] += 1
+        if abs(zr[1] - zr[0]) > z_tol:
+            connecting_count[0] += 1
+        else:
+            planar_zs.append(0.5 * (zr[0] + zr[1]))
+
+
+def inspect_dxf_faces(
+    path: str | Path,
+    fallback_unit: str = "mm",
+    z_tol: float = 0.05,
+) -> DxfFaceSummary:
+    """Inspect a DXF file for distinct planar Z faces, 3D connecting edges, and DXF layers."""
+    file_path = Path(path)
+    doc = ezdxf.readfile(str(file_path))
+    msp = doc.modelspace()
+
+    insunits = int(doc.header.get("$INSUNITS", 0))
+    if insunits in INSUNITS_MAP:
+        _, scale = INSUNITS_MAP[insunits]
+    else:
+        unit_source = fallback_unit if fallback_unit in UNIT_TO_MM else "mm"
+        scale = UNIT_TO_MM[unit_source]
+
+    planar_zs: List[float] = []
+    connecting_count = [0]
+    layer_counts: Counter = Counter()
+    _collect_face_stats(msp, scale, z_tol, planar_zs, connecting_count, layer_counts)
+
+    # Cluster planar Z values within z_tol
+    clusters: List[List[float]] = []
+    for z in sorted(planar_zs):
+        if clusters and abs(z - (sum(clusters[-1]) / len(clusters[-1]))) <= z_tol:
+            clusters[-1].append(z)
+        else:
+            clusters.append([z])
+
+    # Sort clusters descending (highest Z = Top Face, lowest Z = Bottom Face)
+    avg_clusters = sorted(
+        [(sum(c) / len(c), len(c)) for c in clusters],
+        key=lambda t: t[0],
+        reverse=True,
+    )
+    z_planes: List[ZPlaneInfo] = []
+    n = len(avg_clusters)
+    for idx, (z_val, cnt) in enumerate(avg_clusters):
+        if n == 1:
+            lbl = f"Single Plane (Z = {z_val:.2f} mm, {cnt} entities)"
+        elif idx == 0:
+            lbl = f"Top Face (Z = {z_val:.2f} mm, {cnt} entities)"
+        elif idx == n - 1:
+            lbl = f"Bottom Face (Z = {z_val:.2f} mm, {cnt} entities)"
+        else:
+            lbl = f"Mid Face (Z = {z_val:.2f} mm, {cnt} entities)"
+        z_planes.append(ZPlaneInfo(z_mm=z_val, entity_count=cnt, label=lbl))
+
+    layers = tuple(sorted(layer_counts.items(), key=lambda kv: (-kv[1], kv[0])))
+    return DxfFaceSummary(
+        z_planes=tuple(z_planes),
+        connecting_edge_count=connecting_count[0],
+        layers=layers,
+    )
+
+
 def _extract_entities(
     entities,
     scale: float,
@@ -71,17 +205,44 @@ def _extract_entities(
     unsupported: Counter,
     nonzero_z_count: List[int],
     zero_length_count: List[int],
+    z_level: Optional[float] = None,
+    z_tol: float = 0.05,
+    layer_filter: Optional[str] = None,
 ) -> None:
-    """Recursively extract exact 2D primitives, exploding INSERT blocks."""
+    """Recursively extract exact 2D primitives, exploding INSERT blocks, with optional Z-face & layer filtering."""
     for ent in entities:
         etype = ent.dxftype()
         if etype == "INSERT":
             try:
                 virtuals = list(ent.virtual_entities())
-                _extract_entities(virtuals, scale, primitives, unsupported, nonzero_z_count, zero_length_count)
+                _extract_entities(
+                    virtuals,
+                    scale,
+                    primitives,
+                    unsupported,
+                    nonzero_z_count,
+                    zero_length_count,
+                    z_level=z_level,
+                    z_tol=z_tol,
+                    layer_filter=layer_filter,
+                )
             except Exception:
                 unsupported["INSERT_ERROR"] += 1
             continue
+
+        if layer_filter is not None:
+            ent_layer = str(getattr(ent.dxf, "layer", "0") or "0")
+            if ent_layer != layer_filter:
+                continue
+
+        if z_level is not None:
+            zr = _entity_z_range(ent, scale)
+            if zr is not None:
+                # Skip non-planar/vertical connecting edges and entities on other Z faces
+                if abs(zr[1] - zr[0]) > z_tol:
+                    continue
+                if abs(0.5 * (zr[0] + zr[1]) - z_level) > z_tol:
+                    continue
 
         if etype == "LINE":
             s = ent.dxf.start
@@ -467,8 +628,11 @@ def import_dxf(
     fallback_unit: str = "mm",
     endpoint_tol: float = 0.01,
     part_name: Optional[str] = None,
+    z_level: Optional[float] = None,
+    z_tol: float = 0.05,
+    layer_filter: Optional[str] = None,
 ) -> SourcePart:
-    """Import a 2D DXF file into an immutable SourcePart in millimetres."""
+    """Import a 2D DXF file into an immutable SourcePart in millimetres, optionally filtered to one Z face or layer."""
     file_path = Path(path)
     doc = ezdxf.readfile(str(file_path))
     msp = doc.modelspace()
@@ -486,15 +650,27 @@ def import_dxf(
     nonzero_z_count = [0]
     zero_length_count = [0]
 
-    _extract_entities(msp, scale, primitives, unsupported, nonzero_z_count, zero_length_count)
+    _extract_entities(
+        msp,
+        scale,
+        primitives,
+        unsupported,
+        nonzero_z_count,
+        zero_length_count,
+        z_level=z_level,
+        z_tol=z_tol,
+        layer_filter=layer_filter,
+    )
 
     contours = _chain_primitives(primitives, endpoint_tol=endpoint_tol)
     bbox, net_area, perimeter = _classify_contours_and_metrics(contours)
+    # When user explicitly isolated a single planar Z face, do not warn about non-zero Z of that chosen plane
+    effective_nonzero_z = 0 if z_level is not None else nonzero_z_count[0]
     issues = _validate_contours(
         primitives=primitives,
         contours=contours,
         unsupported=unsupported,
-        nonzero_z_count=nonzero_z_count[0],
+        nonzero_z_count=effective_nonzero_z,
         zero_length_count=zero_length_count[0],
         endpoint_tol=endpoint_tol,
     )
@@ -592,5 +768,62 @@ def repair_part(
             after_summary=after_summary,
         )
     )
+    return part
+
+
+def select_face_contour_ids(contours: Sequence[Contour], seed_contour_id: str) -> List[str]:
+    """Return `seed_contour_id` plus any strictly smaller closed contours contained inside it (holes of that face)."""
+    seed = next((c for c in contours if c.id == seed_contour_id), None)
+    if seed is None:
+        return []
+    if not seed.closed:
+        return [seed.id]
+
+    seed_poly = primitives_to_polygon(seed.primitives, chord_tol=0.05, conservative_outward=False)
+    if seed_poly.is_empty or seed_poly.area <= 1e-6:
+        return [seed.id]
+
+    kept: List[str] = [seed.id]
+    for c in contours:
+        if c.id == seed.id or not c.closed:
+            continue
+        poly = primitives_to_polygon(c.primitives, chord_tol=0.05, conservative_outward=False)
+        if poly.is_empty or poly.area <= 1e-6:
+            continue
+        if poly.area < seed_poly.area and seed_poly.contains(poly.representative_point()):
+            kept.append(c.id)
+    return kept
+
+
+def filter_part_contours(
+    part: SourcePart,
+    keep_contour_ids: Sequence[str],
+    endpoint_tol: float = 0.01,
+    update_untouched: bool = False,
+) -> SourcePart:
+    """Keep only the selected contour IDs in `part`, re-classifying external/internal roles and metrics."""
+    keep_set = set(keep_contour_ids)
+    kept = [copy.deepcopy(c) for c in part.contours if c.id in keep_set]
+    bbox, net_area, perimeter = _classify_contours_and_metrics(kept)
+    remaining_issues = _validate_contours(
+        primitives=[p for c in kept for p in c.primitives],
+        contours=kept,
+        unsupported=Counter(),
+        nonzero_z_count=0,
+        zero_length_count=0,
+        endpoint_tol=endpoint_tol,
+    )
+    for old_issue in part.validation_issues:
+        if old_issue.code == "unit_missing":
+            remaining_issues.append(old_issue)
+
+    part.contours = kept
+    if update_untouched:
+        part.untouched_contours = copy.deepcopy(kept)
+    part.bbox = bbox
+    part.net_area = net_area
+    part.perimeter = perimeter
+    part.validation_issues = remaining_issues
+    part.source_hash = part.compute_source_hash()
     return part
 

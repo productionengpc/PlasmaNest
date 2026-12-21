@@ -46,16 +46,32 @@ class ExportDxfDialog(QDialog):
         layout.addWidget(notice)
 
         form = QFormLayout()
+        default_dir = (
+            str(Path(self.job.file_path).parent)
+            if self.job.file_path
+            else str(Path.cwd() / "exports")
+        )
+        initial_name = (
+            self.job.name.strip()
+            if (self.job.name and self.job.name.strip() and self.job.name.strip() != "UntitledJob")
+            else ""
+        )
+
         dir_row = QHBoxLayout()
-        self.dir_edit = QLineEdit(str(Path.cwd() / "exports"))
-        btn_browse = QPushButton("Browse...")
-        btn_browse.clicked.connect(self._browse)
+        self.dir_edit = QLineEdit(default_dir)
+        btn_save_as = QPushButton("Browse / Save As...")
+        btn_save_as.setToolTip("Choose both output folder and DXF file name in a standard Save dialog")
+        btn_save_as.clicked.connect(self._browse_save_as)
+        btn_folder = QPushButton("Folder...")
+        btn_folder.setToolTip("Change output folder only")
+        btn_folder.clicked.connect(self._browse)
         dir_row.addWidget(self.dir_edit, 1)
-        dir_row.addWidget(btn_browse)
+        dir_row.addWidget(btn_save_as)
+        dir_row.addWidget(btn_folder)
         form.addRow("Output Folder:", dir_row)
 
-        self.name_edit = QLineEdit(self.job.name or "UntitledJob")
-        self.name_edit.setPlaceholderText("Enter export file name (e.g. Chassis_2mm)")
+        self.name_edit = QLineEdit(initial_name)
+        self.name_edit.setPlaceholderText("Enter export file name or click 'Browse / Save As...' (e.g. Chassis_2mm)")
         self.preview_lbl = QLabel()
         self.preview_lbl.setStyleSheet("color: #38bdf8;")
         self.name_edit.textChanged.connect(self._update_preview)
@@ -80,8 +96,8 @@ class ExportDxfDialog(QDialog):
         form.addRow("Export Report / Job Card:", self.report_mode_combo)
 
         self._pdf_name_touched = False
-        self.pdf_name_edit = QLineEdit(f"{self.job.name or 'UntitledJob'}_JobCard")
-        self.pdf_name_edit.setPlaceholderText("Custom PDF Job Card file name (without .pdf)")
+        self.pdf_name_edit = QLineEdit(f"{initial_name}_JobCard" if initial_name else "")
+        self.pdf_name_edit.setPlaceholderText("Auto-named from DXF file name (or enter custom PDF name)")
         self.pdf_name_edit.textEdited.connect(self._on_pdf_name_edited)
         form.addRow("PDF Job Card Name:", self.pdf_name_edit)
 
@@ -126,10 +142,19 @@ class ExportDxfDialog(QDialog):
     def _update_preview(self) -> None:
         from core.layers import sanitize_part_name
 
-        raw = self.name_edit.text().strip() or self.job.name or "Job"
+        raw = self.name_edit.text().strip()
         if raw.lower().endswith(".dxf"):
             raw = raw[:-4]
-        safe = sanitize_part_name(raw or "Job")
+        if not raw:
+            self.preview_lbl.setText("(Enter a file name or click 'Browse / Save As...' before exporting)")
+            mode = self.report_mode_combo.currentData()
+            self.pdf_name_edit.setEnabled(mode in ("pdf", "both"))
+            if not self._pdf_name_touched:
+                self.pdf_name_edit.blockSignals(True)
+                self.pdf_name_edit.setText("")
+                self.pdf_name_edit.blockSignals(False)
+            return
+        safe = sanitize_part_name(raw)
         if not self._pdf_name_touched:
             self.pdf_name_edit.blockSignals(True)
             self.pdf_name_edit.setText(f"{safe}_JobCard")
@@ -160,6 +185,34 @@ class ExportDxfDialog(QDialog):
         if d:
             self.dir_edit.setText(d)
 
+    def _browse_save_as(self) -> bool:
+        """Open a standard Windows Save dialog so user can choose BOTH folder and DXF file name."""
+        import re
+
+        cur_dir = self.dir_edit.text().strip() or str(Path.cwd() / "exports")
+        cur_name = self.name_edit.text().strip()
+        if cur_name:
+            if not cur_name.lower().endswith(".dxf"):
+                cur_name = f"{cur_name}.dxf"
+            start_path = str(Path(cur_dir) / cur_name)
+        else:
+            start_path = str(Path(cur_dir)) + "\\"
+
+        fp, _ = QFileDialog.getSaveFileName(
+            self,
+            "Choose Export Folder & DXF File Name",
+            start_path,
+            "DXF Files (*.dxf);;All Files (*)",
+        )
+        if not fp:
+            return False
+        p = Path(fp)
+        stem = re.sub(r"_sheet\d+$", "", p.stem, flags=re.IGNORECASE) or p.stem
+        self.dir_edit.setText(str(p.parent))
+        self.name_edit.setText(stem)
+        self._update_preview()
+        return True
+
     def _run_export(self) -> None:
         import traceback
 
@@ -175,8 +228,12 @@ class ExportDxfDialog(QDialog):
             QMessageBox.critical(self, "Export Error", f"Export failed:\n{exc}\n\nSee log for details.")
 
     def _run_export_inner(self) -> None:
+        if not self.name_edit.text().strip():
+            # Prompt with standard Windows Save dialog to pick folder & file name before exporting
+            if not self._browse_save_as() or not self.name_edit.text().strip():
+                return
         out_dir = Path(self.dir_edit.text().strip())
-        file_prefix = self.name_edit.text().strip() or self.job.name or "Job"
+        file_prefix = self.name_edit.text().strip()
         raw_state = self.state_combo.currentData()
         state = raw_state if isinstance(raw_state, GeometryState) else GeometryState(str(raw_state))
 

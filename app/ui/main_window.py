@@ -53,7 +53,7 @@ from app.ui.dialogs import (
     ShortcutsDialog,
 )
 from app.ui.export_dialog import ExportDxfDialog
-from app.ui.import_dialog import ImportPreviewDialog
+from app.ui.import_dialog import ImportPreviewDialog, PartFaceSelectDialog
 from app.ui.layer_panel import LayerPanel
 from app.ui.theme import load_barlow_fonts
 from app.ui.workspace import VectorWorkspace
@@ -63,7 +63,7 @@ from core.commands import (
     LockInstanceCommand,
     TransformInstanceCommand,
 )
-from core.dxf_io.importer import repair_part
+from core.dxf_io.importer import filter_part_contours, repair_part
 from core.geometry import Transform2D, rotate_transform_about_point
 from core.layers import delete_instance, isolate_instance, set_instance_color, show_all_instances
 from core.models import GeometryState, Job, LeadStyle, Sheet
@@ -100,6 +100,7 @@ class MainWindow(QMainWindow):
         self._sim_timer.timeout.connect(self._on_sim_tick)
         self._selected_iid: Optional[str] = None
         self._syncing_selection = False
+        self._last_save_dir: Optional[str] = None
 
         # Load default sample machine profile if available
         default_prof = Path("profiles/example_plasma.json")
@@ -1324,6 +1325,7 @@ class MainWindow(QMainWindow):
             part = self.job.parts[pid]
             menu.addSeparator()
             menu.addAction(f"Set Quantity for '{part.name}'...", lambda: self._on_set_part_qty_dialog(pid))
+            menu.addAction("Select Face / Contours...", lambda: self._on_select_part_face(pid))
             menu.addAction("Repair Part Geometry", self._on_repair_part)
             menu.addAction("Duplicate Part (Ctrl+D)", self._on_duplicate_part)
             menu.addAction("Remove Part...", self._on_remove_part)
@@ -1345,6 +1347,38 @@ class MainWindow(QMainWindow):
             update_part_quantity(self.job, pid, qty)
             self._mark_dirty(True)
             self._refresh_all()
+
+    def _on_select_part_face(self, pid: str) -> None:
+        import copy
+
+        part = self.job.parts.get(pid)
+        if not part:
+            return
+        dlg = PartFaceSelectDialog(part, self)
+        if dlg.exec() != PartFaceSelectDialog.DialogCode.Accepted or not dlg.selected_contour_ids:
+            return
+        # Restore full untouched contour list first so user can re-include previously hidden contours too
+        if part.untouched_contours:
+            part.contours = copy.deepcopy(part.untouched_contours)
+        filter_part_contours(part, dlg.selected_contour_ids, update_untouched=False)
+        has_plasma = False
+        for inst in self.job.instances.values():
+            if inst.source_part_id == pid:
+                if inst.kerf_contours or inst.leads:
+                    has_plasma = True
+                inst.kerf_contours.clear()
+                inst.leads.clear()
+                inst.microjoints.clear()
+                inst.cut_ops.clear()
+                apply_instance_transform(self.job, inst.id, inst.transform)
+        if has_plasma:
+            prepare_job_plasma(self.job)
+        self._mark_dirty(True)
+        self._refresh_all()
+        self.statusBar().showMessage(
+            f"Updated '{part.name}' to keep {len(part.contours)} selected face contour(s).",
+            5000,
+        )
 
     # --- File Actions ---
 
@@ -1406,28 +1440,47 @@ class MainWindow(QMainWindow):
 
     def _on_save_job_as(self) -> bool:
         self._sync_settings_to_job()
-        dlg = SaveJobDialog(self.job.name, self.job.file_path, self)
-        if dlg.exec() != SaveJobDialog.DialogCode.Accepted or dlg.selected_path is None:
+        if self.job.file_path:
+            start_path = str(Path(self.job.file_path))
+        else:
+            base_dir = Path(self._last_save_dir) if self._last_save_dir else Path.cwd()
+            if self.job.name and self.job.name.strip() and self.job.name.strip() != "UntitledJob":
+                start_path = str(base_dir / f"{self.job.name.strip()}.nestjob")
+            else:
+                # Leave file name blank on first save so user always picks folder & enters a real name
+                start_path = str(base_dir) + "\\"
+
+        fp, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Nest Job As",
+            start_path,
+            "PlasmaNest Job (*.nestjob);;All Files (*)",
+        )
+        if not fp:
             return False
-        fp = str(dlg.selected_path)
+        target = Path(fp)
+        if target.suffix.lower() != ".nestjob":
+            target = target.with_suffix(".nestjob")
+        fp = str(target)
         try:
-            self.job.name = dlg.selected_name
+            self.job.name = target.stem
             save_job_atomic(self.job, fp)
         except Exception as exc:
             QMessageBox.critical(self, "Save Failed", f"Could not save job:\n{fp}\n\n{exc}")
             return False
+        self._last_save_dir = str(target.parent)
         self._mark_dirty(False)
         self.statusBar().showMessage(f"Saved nest job to {fp}", 5000)
         msg = QMessageBox(self)
         msg.setIcon(QMessageBox.Icon.Information)
         msg.setWindowTitle("Nest Job Saved")
-        msg.setText(f"Saved '{self.job.name}.nestjob' successfully!")
+        msg.setText(f"Saved '{target.name}' successfully!")
         msg.setInformativeText(f"Location: {fp}")
         open_btn = msg.addButton("Open Folder", QMessageBox.ButtonRole.ActionRole)
         msg.addButton(QMessageBox.StandardButton.Ok)
         msg.exec()
         if msg.clickedButton() is open_btn:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(fp).parent.resolve())))
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.parent.resolve())))
         return True
 
     def _on_rename_job(self) -> None:
@@ -1917,27 +1970,47 @@ class MainWindow(QMainWindow):
         )
         if not ok:
             return
-        out_dir = QFileDialog.getExistingDirectory(self, "Select Report Folder")
-        if not out_dir:
+        base_dir = (
+            Path(self.job.file_path).parent
+            if self.job.file_path
+            else (Path(self._last_save_dir) if self._last_save_dir else Path.cwd())
+        )
+        named = self.job.name.strip() if (self.job.name and self.job.name.strip() != "UntitledJob") else ""
+        if "PDF" in choice and "CSV" not in choice:
+            start = str(base_dir / f"{sanitize_part_name(named)}_JobCard.pdf") if named else str(base_dir) + "\\"
+            fp, _ = QFileDialog.getSaveFileName(self, "Save PDF Job Card", start, "PDF Files (*.pdf);;All Files (*)")
+        elif "CSV" in choice and "PDF" not in choice:
+            start = str(base_dir / f"{sanitize_part_name(named)}_report.csv") if named else str(base_dir) + "\\"
+            fp, _ = QFileDialog.getSaveFileName(self, "Save CSV Report", start, "CSV Files (*.csv);;All Files (*)")
+        else:
+            start = str(base_dir / f"{sanitize_part_name(named)}_JobCard.pdf") if named else str(base_dir) + "\\"
+            fp, _ = QFileDialog.getSaveFileName(
+                self,
+                "Choose Folder & Base File Name for Reports",
+                start,
+                "PDF / CSV Reports (*.pdf *.csv);;All Files (*)",
+            )
+        if not fp:
             return
+        target = Path(fp)
+        out_dir = target.parent
+        stem = target.stem
+        for suffix in ("_JobCard", "_report"):
+            if stem.lower().endswith(suffix.lower()) and len(stem) > len(suffix):
+                stem = stem[: -len(suffix)]
+        safe_stem = sanitize_part_name(stem)
+        self._last_save_dir = str(out_dir)
+
         rep = build_job_report(self.job)
         saved = []
         if "CSV" in choice:
-            csv_p = export_report_csv(rep, Path(out_dir) / f"{sanitize_part_name(self.job.name)}_report.csv")
+            csv_path = target.with_suffix(".csv") if ("PDF" not in choice) else (out_dir / f"{safe_stem}_report.csv")
+            csv_p = export_report_csv(rep, csv_path)
             saved.append(str(csv_p))
         if "PDF" in choice:
-            pdf_name, ok2 = QInputDialog.getText(
-                self,
-                "PDF Job Card Name",
-                "Enter PDF Job Card file name (without .pdf):",
-                text=f"{sanitize_part_name(self.job.name)}_JobCard",
-            )
-            if ok2 and pdf_name.strip():
-                raw = pdf_name.strip()
-                if raw.lower().endswith(".pdf"):
-                    raw = raw[:-4]
-                pdf_p = export_report_pdf(rep, Path(out_dir) / f"{sanitize_part_name(raw)}.pdf", job=self.job)
-                saved.append(str(pdf_p))
+            pdf_path = target.with_suffix(".pdf") if ("CSV" not in choice) else (out_dir / f"{safe_stem}_JobCard.pdf")
+            pdf_p = export_report_pdf(rep, pdf_path, job=self.job)
+            saved.append(str(pdf_p))
         if saved:
             QMessageBox.information(self, "Reports Exported", "Saved:\n" + "\n".join(saved))
 

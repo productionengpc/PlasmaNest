@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Native Windows **Save As** folder + file-name dialogs for `.nestjob` saving, `.dxf` exporting, and CSV/PDF reports — never auto-saving unnamed jobs as `UntitledJob`.
+- **Multi-Face / Top-and-Bottom DXF Face Selector** on import (`ImportPreviewDialog`) and post-import (`Select Face / Contours...`): automatically detects 3D Z-planes (defaulting to Top Face only and excluding vertical connecting edges), DXF layer filtering, and interactive click-to-toggle contour selection with **Keep Selected Face Only**.
 - Bundled official **Barlow** typography (`Regular`, `Medium`, `SemiBold`, `Bold`, `Italic` under SIL OFL in `assets/fonts/`) and enforced Barlow across all Qt UI widgets, dialogs, tooltips, CAD canvas labels, and ReportLab PDF Job Cards.
 - GitHub version-control setup: `develop` integration branch, `.gitattributes`, `CHANGELOG.md`, GitHub Actions CI workflow (`.github/workflows/ci.yml`), PR/Issue templates, `CODEOWNERS`, and repository labels.
 
