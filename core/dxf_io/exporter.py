@@ -300,25 +300,34 @@ def _attach_nestapp_xdata(
     entity.set_xdata(NESTAPP_ID, tags)
 
 
-def _draw_global_layers(msp, sheet: Sheet, job: Job, include_rapids: bool = False) -> None:
+def _draw_global_layers(
+    msp,
+    sheet: Sheet,
+    job: Job,
+    include_rapids: bool = False,
+    include_sheet: bool = True,
+    include_margin: bool = True,
+) -> None:
     # _SHEET
-    if sheet.is_remnant and len(sheet.remnant_polygon) >= 3:
-        msp.add_lwpolyline(sheet.remnant_polygon, close=True, dxfattribs={"layer": "_SHEET"})
-    else:
-        msp.add_lwpolyline(
-            [(0, 0), (sheet.width, 0), (sheet.width, sheet.height), (0, sheet.height)],
-            close=True,
-            dxfattribs={"layer": "_SHEET"},
-        )
+    if include_sheet:
+        if sheet.is_remnant and len(sheet.remnant_polygon) >= 3:
+            msp.add_lwpolyline(sheet.remnant_polygon, close=True, dxfattribs={"layer": "_SHEET"})
+        else:
+            msp.add_lwpolyline(
+                [(0, 0), (sheet.width, 0), (sheet.width, sheet.height), (0, sheet.height)],
+                close=True,
+                dxfattribs={"layer": "_SHEET"},
+            )
 
     # _MARGIN
-    m = sheet.edge_margin
-    if not sheet.is_remnant and sheet.width > 2 * m and sheet.height > 2 * m:
-        msp.add_lwpolyline(
-            [(m, m), (sheet.width - m, m), (sheet.width - m, sheet.height - m), (m, sheet.height - m)],
-            close=True,
-            dxfattribs={"layer": "_MARGIN"},
-        )
+    if include_margin:
+        m = sheet.edge_margin
+        if not sheet.is_remnant and sheet.width > 2 * m and sheet.height > 2 * m:
+            msp.add_lwpolyline(
+                [(m, m), (sheet.width - m, m), (sheet.width - m, sheet.height - m), (m, sheet.height - m)],
+                close=True,
+                dxfattribs={"layer": "_MARGIN"},
+            )
 
     # _KEEPOUT and _DEFECT
     for z, lname in [(z, "_KEEPOUT") for z in sheet.keepout_zones] + [(z, "_DEFECT") for z in sheet.defect_zones]:
@@ -355,6 +364,8 @@ def export_sheet_dxf(
     include_rapids: bool = False,
     file_prefix: Optional[str] = None,
     join_leads_into_polyline: bool = False,
+    include_sheet: bool = True,
+    include_margin: bool = True,
 ) -> SheetExportResult:
     """Export one sheet to `<prefix>_sheet<N>.dxf` and `<prefix>_sheet<N>.manifest.json`."""
     if not isinstance(geometry_state, GeometryState):
@@ -389,11 +400,22 @@ def export_sheet_dxf(
         "_RAPIDS": (240, 210, 60),
     }
     for gname in GLOBAL_LAYERS:
+        if gname == "_SHEET" and not include_sheet:
+            continue
+        if gname == "_MARGIN" and not include_margin:
+            continue
         gl = doc.layers.add(gname)
         gl.rgb = global_colors.get(gname, (180, 180, 180))
 
     msp = doc.modelspace()
-    _draw_global_layers(msp, sheet, job, include_rapids=include_rapids)
+    _draw_global_layers(
+        msp,
+        sheet,
+        job,
+        include_rapids=include_rapids,
+        include_sheet=include_sheet,
+        include_margin=include_margin,
+    )
 
     # Build lookup of common-line shared references by (instance_id, contour_id)
     shared_map: Dict[Tuple[str, str], List[str]] = {}
@@ -557,6 +579,8 @@ def export_sheet_dxf(
         "sheet_index": int(sheet.index),
         "sheet_size_mm": [float(sheet.width), float(sheet.height)],
         "geometry_state": str(geometry_state.value),
+        "include_sheet": bool(include_sheet),
+        "include_margin": bool(include_margin),
         "dxf_file": str(dxf_path.name),
         "instances": manifest_instances,
         "common_line_segments": common_line_records,

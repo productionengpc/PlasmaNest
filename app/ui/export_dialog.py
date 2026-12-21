@@ -87,6 +87,18 @@ class ExportDxfDialog(QDialog):
         self.chk_join_leads.setChecked(True)
         form.addRow(self.chk_join_leads)
 
+        sheet_opts_row = QHBoxLayout()
+        self.chk_include_sheet = QCheckBox("Include Sheet Boundary (_SHEET)")
+        self.chk_include_sheet.setChecked(True)
+        self.chk_include_sheet.setToolTip("Export the outer sheet rectangle on layer _SHEET")
+        self.chk_include_margin = QCheckBox("Include Sheet Margin (_MARGIN)")
+        self.chk_include_margin.setChecked(True)
+        self.chk_include_margin.setToolTip("Export the edge margin rectangle on layer _MARGIN")
+        sheet_opts_row.addWidget(self.chk_include_sheet)
+        sheet_opts_row.addWidget(self.chk_include_margin)
+        sheet_opts_row.addStretch(1)
+        form.addRow("Sheet Reference Geometry:", sheet_opts_row)
+
         self.report_mode_combo = QComboBox()
         self.report_mode_combo.addItem("Both CSV & PDF Job Card", "both")
         self.report_mode_combo.addItem("PDF Job Card Only", "pdf")
@@ -251,6 +263,8 @@ class ExportDxfDialog(QDialog):
                 geometry_state=state,
                 file_prefix=file_prefix,
                 join_leads_into_polyline=self.chk_join_leads.isChecked(),
+                include_sheet=self.chk_include_sheet.isChecked(),
+                include_margin=self.chk_include_margin.isChecked(),
             )
             saved_dxfs.append(exp.dxf_path.name)
             ver = verify_exported_sheet(exp.dxf_path, exp.manifest_path)

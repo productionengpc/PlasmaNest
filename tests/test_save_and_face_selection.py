@@ -193,7 +193,46 @@ def test_first_save_and_export_prompt_for_folder_and_filename(tmp_path: Path, mo
         saved_dlg = ExportDxfDialog(win.job)
         assert saved_dlg.name_edit.text() == "MyBracketOrder"
         assert Path(saved_dlg.dir_edit.text()) == target_job_file.parent
+        assert saved_dlg.chk_include_sheet.isChecked() is True
+        assert saved_dlg.chk_include_margin.isChecked() is True
         saved_dlg.close()
     finally:
         win._mark_dirty(False)
         win.close()
+
+
+@pytest.mark.parametrize(
+    ("include_sheet", "include_margin"),
+    [(True, True), (True, False), (False, True), (False, False)],
+)
+def test_export_sheet_and_margin_toggles(tmp_path: Path, include_sheet: bool, include_margin: bool) -> None:
+    from core.dxf_io import verify_exported_sheet
+
+    dxf_in = _write_two_face_3d_dxf(tmp_path / "part.dxf")
+    part = import_dxf(dxf_in, z_level=5.0)
+    job = Job(name="SheetMarginOpt", sheets=[Sheet(index=1, width=600.0, height=400.0, edge_margin=10.0)])
+    inst = add_part_to_job(job, part, quantity=1)[0]
+    inst.sheet_id = job.sheets[0].id
+    apply_instance_transform(job, inst.id, Transform2D(x=50.0, y=50.0))
+
+    exp = export_sheet_dxf(
+        job,
+        job.sheets[0],
+        tmp_path / f"out_{include_sheet}_{include_margin}",
+        geometry_state=GeometryState.NESTING,
+        include_sheet=include_sheet,
+        include_margin=include_margin,
+    )
+    ver = verify_exported_sheet(exp.dxf_path, exp.manifest_path)
+    assert ver.passed is True, ver.errors
+
+    doc = ezdxf.readfile(str(exp.dxf_path))
+    layer_names = {l.dxf.name for l in doc.layers}
+    sheet_ents = [e for e in doc.modelspace() if e.dxf.layer == "_SHEET"]
+    margin_ents = [e for e in doc.modelspace() if e.dxf.layer == "_MARGIN"]
+
+    assert ("_SHEET" in layer_names) is include_sheet
+    assert (len(sheet_ents) > 0) is include_sheet
+    assert ("_MARGIN" in layer_names) is include_margin
+    assert (len(margin_ents) > 0) is include_margin
+
